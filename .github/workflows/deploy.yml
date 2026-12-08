@@ -1,45 +1,62 @@
 name: Deploy to GitHub Pages
 
 on:
-  # Trigger the workflow every time you push to the `main` branch
-  # Using a different branch name? Replace `main` with your branch’s name
   push:
-    branches: [ main ]
+    branches: [main]
   repository_dispatch:
     types: [trigger-workflow]
-  # Allows you to run this workflow manually from the Actions tab on GitHub.
   workflow_dispatch:
 
-# Allow this job to clone the repo and create a page deployment
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout your repository using git
-        uses: actions/checkout@v3
+      - name: Checkout portfolio
+        uses: actions/checkout@v7
         with:
           repository: jvaler01/portfolio_modern
-      - name: Install, build, and upload your site
-        uses: withastro/action@v1
-      # - name: List files uploaded
-        # run: ls -R ${{ steps.deployment.outputs.page_url }}
-        # with:
-            # path: . # The root location of your Astro project inside the repository. (optional)
-            # node-version: 16 # The specific version of Node that should be used to build your site. Defaults to 16. (optional)
-            # package-manager: yarn # The Node package manager that should be used to install dependencies and build your site. Automatically detected based on your lockfile. (optional)
+          ref: main
+          token: ${{ secrets.PORTFOLIO_READ_TOKEN }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.3'
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Install dependencies
+        env:
+          PORTFOLIO_READ_TOKEN: ${{ secrets.PORTFOLIO_READ_TOKEN }}
+        run: |
+          test -n "$PORTFOLIO_READ_TOKEN" || { echo "::error::Add the PORTFOLIO_READ_TOKEN secret with read access to the portfolio and orbita-components repositories."; exit 1; }
+          rewrite="url.https://x-access-token:${PORTFOLIO_READ_TOKEN}@github.com/jvaler01/orbita-components.insteadOf"
+          export GIT_CONFIG_COUNT=3
+          export GIT_CONFIG_KEY_0="$rewrite" GIT_CONFIG_VALUE_0="https://github.com/jvaler01/orbita-components"
+          export GIT_CONFIG_KEY_1="$rewrite" GIT_CONFIG_VALUE_1="ssh://git@github.com/jvaler01/orbita-components"
+          export GIT_CONFIG_KEY_2="$rewrite" GIT_CONFIG_VALUE_2="git@github.com:jvaler01/orbita-components"
+          bun install --frozen-lockfile
+      - name: Build portfolio
+        run: bun run build
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: ./dist
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v3
+        uses: actions/deploy-pages@v4
